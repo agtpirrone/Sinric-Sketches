@@ -3,28 +3,41 @@
 #include <SinricPro.h>
 #include <SinricProSwitch.h>
 
-// 1. Tus datos de Wi-Fi 2.4 GHz
 #define WIFI_SSID         "TU_WIFI"
 #define WIFI_PASS         "TU_CLAVE_WIFI"
 
-// 2. Tus credenciales de Sinric Pro (el Switch de la pava)
 #define APP_KEY           "TU_APP_KEY"
 #define APP_SECRET        "TU_APP_SECRET"
 #define SWITCH_ID_PAVA    "TU_DEVICE_ID_PAVA"
 
-// Pin D5 (GPIO 14) en Wemos D1 Mini -> Resistencia 220/330 ohm -> Pin 1 (Ánodo) del PC817
-#define OPTO_PIN          14  
+// Usamos los GPIO reales del chip (D7 = GPIO 13, D8 = GPIO 15)
+const int PIN_A = 13; // D7
+const int PIN_B = 15; // D8
 
-// Duración de la pulsación simulada en milisegundos (300 ms = toque de dedo)
 const unsigned long PULSE_DURATION_MS = 300;
-
 bool pressing = false;
 unsigned long pressStartTime = 0;
 
+void apagarOpto() {
+  // Corta completamente la energía en ambos pines (0V en los dos)
+  pinMode(PIN_A, OUTPUT);
+  digitalWrite(PIN_A, LOW);
+  pinMode(PIN_B, OUTPUT);
+  digitalWrite(PIN_B, LOW);
+}
+
+void encenderOpto() {
+  // Pone PIN_A en 3.3V y PIN_B en 0V (si está soldado al revés, solo invertí HIGH y LOW acá)
+  pinMode(PIN_A, OUTPUT);
+  digitalWrite(PIN_A, HIGH);
+  pinMode(PIN_B, OUTPUT);
+  digitalWrite(PIN_B, LOW);
+}
+
 bool onPowerStatePava(const String &deviceId, bool &state) {
   if (state) {
-    Serial.println("Simulando pulsacion en la pava...");
-    digitalWrite(OPTO_PIN, HIGH); // Enciende el LED del optoacoplador (cierra el botón)
+    Serial.println("Disparando pulso...");
+    encenderOpto();
     pressing = true;
     pressStartTime = millis();
   }
@@ -32,16 +45,13 @@ bool onPowerStatePava(const String &deviceId, bool &state) {
 }
 
 void setup() {
+  apagarOpto(); // Lo primero que hace al milisegundo de prender es apagar todo
   Serial.begin(115200);
-  
-  pinMode(OPTO_PIN, OUTPUT);
-  digitalWrite(OPTO_PIN, LOW); // Optoacoplador apagado al arrancar
 
   WiFi.setSleepMode(WIFI_NONE_SLEEP);
   WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
 
-  Serial.print("Conectando a Wi-Fi");
   while (WiFi.status() != WL_CONNECTED) {
     delay(300);
     Serial.print(".");
@@ -50,22 +60,17 @@ void setup() {
 
   SinricProSwitch& pavaSwitch = SinricPro[SWITCH_ID_PAVA];
   pavaSwitch.onPowerState(onPowerStatePava);
-
-  SinricPro.onConnected([]() { Serial.println("Conectado a Sinric Pro"); });
-  SinricPro.onDisconnected([]() { Serial.println("Desconectado de Sinric Pro"); });
   SinricPro.begin(APP_KEY, APP_SECRET);
 }
 
 void loop() {
   SinricPro.handle();
 
-  // Suelta el botón automáticamente tras 300 ms
   if (pressing && (millis() - pressStartTime >= PULSE_DURATION_MS)) {
-    digitalWrite(OPTO_PIN, LOW); // Suelta el botón
+    apagarOpto();
     pressing = false;
-    Serial.println("Boton soltado.");
+    Serial.println("Pulso terminado.");
 
-    // Devuelve el interruptor a OFF en Google Home para que siempre esté listo para otro toque
     SinricProSwitch& pavaSwitch = SinricPro[SWITCH_ID_PAVA];
     pavaSwitch.sendPowerStateEvent(false);
   }
